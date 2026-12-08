@@ -88,20 +88,21 @@
   function clearToken() { try { localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-  /** Актуальна адреса кінотеатру з current.json у цьому ж репозиторії (через API: без кешу Pages). */
+  /**
+   * Актуальна адреса кінотеатру з current.json у цьому ж репозиторії.
+   * raw.githubusercontent.com з унікальним параметром: свіжа версія за ~0,5 с після запуску
+   * (Pages кешують 10 хв, а API без токена — 60 запитів на годину і ~9 с кешу).
+   */
   function fetchStatus() {
     var test = params.get('server'); // для перевірки: ?server=http://localhost:8787
     if (test) return Promise.resolve({ online: true, url: test.replace(/\/+$/, '') });
     var owner = location.hostname.split('.')[0];
     var repo = location.pathname.split('/').filter(Boolean)[0] || location.hostname;
-    var api = 'https://api.github.com/repos/' + owner + '/' + repo + '/contents/current.json';
-    return fetch(api, { cache: 'no-cache' }).then(function (r) {
+    var raw = 'https://raw.githubusercontent.com/' + owner + '/' + repo + '/HEAD/current.json?_=' + Date.now();
+    return fetch(raw, { cache: 'no-store' }).then(function (r) {
       if (r.status === 404) return { online: false };
       if (!r.ok) throw new Error('github ' + r.status);
-      return r.json().then(function (j) {
-        var bin = atob(String(j.content || '').replace(/\s/g, ''));
-        return JSON.parse(decodeURIComponent(escape(bin)));
-      });
+      return r.json();
     });
   }
 
