@@ -53,6 +53,11 @@
       <p class="msg">Кінотеатр зараз зачинено.<br>Сторінка відкриється сама, щойно його запустять.</p>
     </div>
 
+    <div id="down" hidden>
+      <p class="big">😕</p>
+      <p class="msg">Кінотеатр не відповідає.<br>Схоже, його вимкнули на ПК або він перезапускається.<br>Сторінка відкриється сама, щойно він запрацює.</p>
+    </div>
+
     <form id="login" hidden>
       <label>Хто ви?</label>
       <div class="names" id="names"></div>
@@ -80,7 +85,7 @@
   }
 
   function show(id) {
-    ['loading', 'closed', 'login'].forEach(function (x) { $(x).hidden = x !== id; });
+    ['loading', 'closed', 'down', 'login'].forEach(function (x) { $(x).hidden = x !== id; });
   }
   function loading(text) { $('loadingText').textContent = text; show('loading'); }
   function getToken() { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
@@ -111,6 +116,25 @@
     location.replace(serverUrl + '/#t=' + encodeURIComponent(token));
   }
 
+  var failures = 0;
+  var failedUrl = null;
+
+  /**
+   * Опублікована адреса не відповідає (кінотеатр вимкнули, не встигнувши позначити «зачинено»,
+   * або він перезапускається). Після кількох спроб чесно кажемо про це й далі чекаємо нову адресу.
+   */
+  async function serverUnreachable() {
+    if (failedUrl !== serverUrl) {
+      failedUrl = serverUrl;
+      failures = 0;
+    }
+    failures++;
+    if (failures >= 3) show('down');
+    else loading('Кінотеатр не відповідає, пробую ще раз…');
+    await wait(failures >= 3 ? 10000 : 3000);
+    return start();
+  }
+
   async function start() {
     var status;
     for (;;) {
@@ -129,34 +153,30 @@
 
     var token = getToken();
     if (token) {
-      loading('Перевіряю вхід…');
-      for (var attempt = 0; ; attempt++) {
-        try {
-          var r = await fetch(serverUrl + '/api/me', { headers: { Authorization: 'Bearer ' + token } });
-          if (r.ok) return go(token);
-          if (r.status === 401) { clearToken(); break; }
-          throw new Error('status ' + r.status);
-        } catch (e) {
-          // Тунель міг щойно змінитися або ще не прокинувся: перечитуємо адресу.
-          loading('Кінотеатр не відповідає, пробую ще раз…');
-          await wait(Math.min(3000 * (attempt + 1), 15000));
-          return start();
-        }
+      if (failures < 3) loading('Перевіряю вхід…');
+      var r;
+      try {
+        r = await fetch(serverUrl + '/api/me', { headers: { Authorization: 'Bearer ' + token } });
+      } catch (e) {
+        // Тунель міг щойно змінитися або ще не прокинувся: перечитуємо адресу.
+        return serverUnreachable();
       }
+      if (r.ok) return go(token);
+      if (r.status !== 401) return serverUnreachable();
+      clearToken();
     }
     showLogin();
   }
 
   async function showLogin() {
-    loading('Завантаження…');
+    if (failures < 3) loading('Завантаження…');
     var info;
     try {
       info = await (await fetch(serverUrl + '/api/info')).json();
     } catch (e) {
-      loading('Кінотеатр не відповідає, пробую ще раз…');
-      await wait(5000);
-      return start();
+      return serverUnreachable();
     }
+    failures = 0;
     var box = $('names');
     box.innerHTML = '';
     info.names.forEach(function (n) {
