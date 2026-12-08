@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Наш кінотеатр</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='1' y='1' width='62' height='62' rx='14' fill='%231b1422'/%3E%3Cpath d='M32 55C14 42 5 32 8.5 21C11.5 11.5 25 9.5 32 19C39 9.5 52.5 11.5 55.5 21C59 32 50 42 32 55Z' fill='%23e0434f'/%3E%3Cpath d='M27.5 22.5L27.5 39L41 30.75Z' fill='%23fff'/%3E%3C/svg%3E">
+  <style>
+    :root { --bg:#0c0b10; --panel:#16141d; --line:#2a2634; --text:#f3efe8; --muted:#a29dad; --accent:#e0434f; --accent2:#ff8a5c; }
+    * { box-sizing: border-box; }
+    html, body { margin:0; min-height:100vh; background: radial-gradient(1000px 520px at 50% -10%, #2a0f18 0%, transparent 65%), var(--bg); color:var(--text);
+      font: 18px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+    main { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+    .card { width:100%; max-width:440px; background:linear-gradient(180deg,#1e1b27,var(--panel)); border:1px solid var(--line); border-radius:22px; padding:34px 30px; text-align:center; box-shadow:0 30px 80px rgba(0,0,0,.5); }
+    .logo { width:72px; height:72px; margin-bottom:10px; }
+    h1 { margin:0 0 6px; font-size:28px; letter-spacing:.3px; }
+    .msg { color:var(--muted); margin:8px 0 0; min-height:27px; }
+    .big { font-size:46px; margin:10px 0 0; }
+    form { margin-top:22px; text-align:left; }
+    label { display:block; color:var(--muted); font-size:15px; margin:14px 0 8px; }
+    .names { display:flex; gap:10px; flex-wrap:wrap; }
+    .name { flex:1 1 40%; padding:14px; border-radius:14px; border:1px solid var(--line); background:#221f2c; color:var(--text); font:inherit; cursor:pointer; }
+    .name[aria-pressed="true"] { border-color:var(--accent); background:#3a1620; box-shadow:0 0 0 1px var(--accent) inset; }
+    input[type=password] { width:100%; padding:14px 16px; border-radius:14px; border:1px solid var(--line); background:#0f0e14; color:var(--text); font:inherit; }
+    button.go { width:100%; margin-top:20px; padding:15px; border:0; border-radius:14px; background:linear-gradient(135deg,var(--accent),#b3243a); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.6; cursor:default; }
+    .err { color:var(--accent2); min-height:24px; margin:12px 0 0; font-size:16px; }
+    button:focus-visible, input:focus-visible { outline:3px solid var(--accent2); outline-offset:3px; }
+    .spinner { width:34px; height:34px; margin:18px auto 0; border:3px solid #2f2a3a; border-top-color:var(--accent); border-radius:50%; animation:spin 1s linear infinite; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    [hidden] { display:none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+      <defs><linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5f6a"/><stop offset="1" stop-color="#b81738"/></linearGradient></defs>
+      <rect x="1" y="1" width="62" height="62" rx="14" fill="#1b1422"/>
+      <path d="M32 55 C14 42 5 32 8.5 21 C11.5 11.5 25 9.5 32 19 C39 9.5 52.5 11.5 55.5 21 C59 32 50 42 32 55 Z" fill="url(#h)"/>
+      <path d="M27.5 22.5 L27.5 39 L41 30.75 Z" fill="#fff"/>
+    </svg>
+    <h1>Наш кінотеатр</h1>
+
+    <div id="loading">
+      <p class="msg" id="loadingText">Відкриваю кінотеатр…</p>
+      <div class="spinner"></div>
+    </div>
+
+    <div id="closed" hidden>
+      <p class="big">🌙</p>
+      <p class="msg">Кінотеатр зараз зачинено.<br>Сторінка відкриється сама, щойно його запустять.</p>
+    </div>
+
+    <form id="login" hidden>
+      <label>Хто ви?</label>
+      <div class="names" id="names"></div>
+      <label for="password">Пароль</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button class="go" id="go" type="submit">Увійти</button>
+      <p class="err" id="err"></p>
+    </form>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var TOKEN_KEY = 'nk_token';
+  var $ = function (id) { return document.getElementById(id); };
+  var params = new URLSearchParams(location.search);
+  var serverUrl = null;
+  var chosenName = null;
+
+  if (params.has('logout')) {
+    try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
+    history.replaceState(null, '', location.pathname);
+  }
+
+  function show(id) {
+    ['loading', 'closed', 'login'].forEach(function (x) { $(x).hidden = x !== id; });
+  }
+  function loading(text) { $('loadingText').textContent = text; show('loading'); }
+  function getToken() { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
+  function setToken(t) { try { localStorage.setItem(TOKEN_KEY, t); } catch (e) {} }
+  function clearToken() { try { localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  /** Актуальна адреса кінотеатру з current.json у цьому ж репозиторії (через API: без кешу Pages). */
+  function fetchStatus() {
+    var test = params.get('server'); // для перевірки: ?server=http://localhost:8787
+    if (test) return Promise.resolve({ online: true, url: test.replace(/\/+$/, '') });
+    var owner = location.hostname.split('.')[0];
+    var repo = location.pathname.split('/').filter(Boolean)[0] || location.hostname;
+    var api = 'https://api.github.com/repos/' + owner + '/' + repo + '/contents/current.json';
+    return fetch(api, { cache: 'no-cache' }).then(function (r) {
+      if (r.status === 404) return { online: false };
+      if (!r.ok) throw new Error('github ' + r.status);
+      return r.json().then(function (j) {
+        var bin = atob(String(j.content || '').replace(/\s/g, ''));
+        return JSON.parse(decodeURIComponent(escape(bin)));
+      });
+    });
+  }
+
+  function go(token) {
+    loading('Заходимо…');
+    location.replace(serverUrl + '/#t=' + encodeURIComponent(token));
+  }
+
+  async function start() {
+    var status;
+    for (;;) {
+      try {
+        status = await fetchStatus();
+      } catch (e) {
+        loading('Не вдалося дізнатися адресу. Перевірте інтернет, пробую ще раз…');
+        await wait(15000);
+        continue;
+      }
+      if (status && status.online && status.url) break;
+      show('closed');
+      await wait(30000);
+    }
+    serverUrl = status.url.replace(/\/+$/, '');
+
+    var token = getToken();
+    if (token) {
+      loading('Перевіряю вхід…');
+      for (var attempt = 0; ; attempt++) {
+        try {
+          var r = await fetch(serverUrl + '/api/me', { headers: { Authorization: 'Bearer ' + token } });
+          if (r.ok) return go(token);
+          if (r.status === 401) { clearToken(); break; }
+          throw new Error('status ' + r.status);
+        } catch (e) {
+          // Тунель міг щойно змінитися або ще не прокинувся: перечитуємо адресу.
+          loading('Кінотеатр не відповідає, пробую ще раз…');
+          await wait(Math.min(3000 * (attempt + 1), 15000));
+          return start();
+        }
+      }
+    }
+    showLogin();
+  }
+
+  async function showLogin() {
+    loading('Завантаження…');
+    var info;
+    try {
+      info = await (await fetch(serverUrl + '/api/info')).json();
+    } catch (e) {
+      loading('Кінотеатр не відповідає, пробую ще раз…');
+      await wait(5000);
+      return start();
+    }
+    var box = $('names');
+    box.innerHTML = '';
+    info.names.forEach(function (n) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'name';
+      b.textContent = n;
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', function () {
+        chosenName = n;
+        Array.prototype.forEach.call(box.children, function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+        $('password').focus();
+      });
+      box.appendChild(b);
+    });
+    show('login');
+  }
+
+  $('login').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    $('err').textContent = '';
+    if (!chosenName) { $('err').textContent = 'Виберіть, хто ви.'; return; }
+    $('go').disabled = true;
+    try {
+      var r = await fetch(serverUrl + '/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: $('password').value, name: chosenName, device: navigator.userAgent.slice(0, 40) })
+      });
+      var j = await r.json().catch(function () { return {}; });
+      if (r.ok && j.token) { setToken(j.token); return go(j.token); }
+      $('err').textContent = r.status === 429 ? 'Забагато спроб. Зачекайте хвилину.'
+        : r.status === 401 ? 'Невірний пароль.' : 'Помилка входу (' + (j.error || r.status) + ').';
+    } catch (err) {
+      $('err').textContent = 'Кінотеатр не відповідає. Спробуйте ще раз.';
+    }
+    $('go').disabled = false;
+  });
+
+  start();
+})();
+</script>
+</body>
+</html>
