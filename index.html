@@ -93,21 +93,53 @@
   function clearToken() { try { localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-  /**
-   * Актуальна адреса кінотеатру з current.json у цьому ж репозиторії.
-   * raw.githubusercontent.com з унікальним параметром: свіжа версія за ~0,5 с після запуску
-   * (Pages кешують 10 хв, а API без токена — 60 запитів на годину і ~9 с кешу).
+  /*
+   * Актуальна адреса кінотеатру (current.json у цьому ж репозиторії). Два джерела:
+   *  • сама GitHub Pages — без лімітів, але оновлюється ~40 с після запуску/зупинки;
+   *  • GitHub API — свіже одразу, але без входу лише 60 запитів на годину, тож ощадливо.
+   * Беремо новіший стан за полем since. (raw.githubusercontent.com не годиться: кешує до 5 хв.)
    */
+  var apiCalls = 0;
+  var lastApiAt = 0;
+
+  function fromPages() {
+    return fetch('current.json?_=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) {
+        if (r.status === 404) return { online: false, since: '' };
+        return r.ok ? r.json() : null;
+      })
+      .catch(function () { return null; });
+  }
+
+  function fromApi() {
+    var now = Date.now();
+    // Перші кілька разів — одразу, далі не частіше ніж раз на 5 хв (ліміт 60 на годину).
+    if (apiCalls >= 5 && now - lastApiAt < 300000) return Promise.resolve(null);
+    apiCalls++;
+    lastApiAt = now;
+    var owner = location.hostname.split('.')[0];
+    var repo = location.pathname.split('/').filter(Boolean)[0] || location.hostname;
+    return fetch('https://api.github.com/repos/' + owner + '/' + repo + '/contents/current.json?_=' + now, { cache: 'no-store' })
+      .then(function (r) {
+        if (r.status === 404) return { online: false, since: '' };
+        if (!r.ok) return null;
+        return r.json().then(function (j) {
+          return JSON.parse(decodeURIComponent(escape(atob(String(j.content || '').replace(/\s/g, '')))));
+        });
+      })
+      .catch(function () { return null; });
+  }
+
   function fetchStatus() {
     var test = params.get('server'); // для перевірки: ?server=http://localhost:8787
     if (test) return Promise.resolve({ online: true, url: test.replace(/\/+$/, '') });
-    var owner = location.hostname.split('.')[0];
-    var repo = location.pathname.split('/').filter(Boolean)[0] || location.hostname;
-    var raw = 'https://raw.githubusercontent.com/' + owner + '/' + repo + '/HEAD/current.json?_=' + Date.now();
-    return fetch(raw, { cache: 'no-store' }).then(function (r) {
-      if (r.status === 404) return { online: false };
-      if (!r.ok) throw new Error('github ' + r.status);
-      return r.json();
+    return Promise.all([fromPages(), fromApi()]).then(function (list) {
+      var best = null;
+      list.forEach(function (s) {
+        if (s && (!best || String(s.since || '') > String(best.since || ''))) best = s;
+      });
+      if (!best) throw new Error('немає даних');
+      return best;
     });
   }
 
